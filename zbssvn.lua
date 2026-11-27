@@ -4,7 +4,7 @@ local SVN_PLUGIN =
 	description = "Plugin to use svn functionality out of zbs",
 	author = "Klemens Mentel, J.Jørgen von Bargen",
 }
-
+local wx=require"wx"
 --------------------------------------------------
 -- common shortcuts
 --------------------------------------------------
@@ -150,7 +150,7 @@ end
 -- the OneAndOnly command execute to capture output
 ------------------------------------------------------------
 function SVN_PLUGIN:do_command(cmd,showoutput)
-	self.SetStatus("Execute %.80s",cmd)
+	self:SetStatus("Execute %.80s",cmd)
 	if verbose>=1 then
 		printf("SVN_PLUGIN:execute[[%s]]\n",cmd)
 	end
@@ -170,7 +170,7 @@ function SVN_PLUGIN:do_command(cmd,showoutput)
 		printf("SVN_PLUGIN:sts=%s in %.3f sec\n",vis(sts),t1-t0)
 		printf("SVN_PLUGIN:output=%s\n",vis(output,80))
 	end
-	self.SetStatus("Did %.80s",cmd)
+	self:SetStatus("Did %.80s",cmd)
 	return output,sts
 end
 
@@ -275,11 +275,12 @@ function SVN_PLUGIN:GetSvnLog()
 	local comments=self.SvnLogComments
 	if comments==nil then
 		wx.wxBeginBusyCursor()
-		local svnlog=self:get_svn_xml("log","--xml --limit 20 "..quoteshell(self.WorkingDir))
+		local svnlog=assert(self:get_svn_xml("log","--xml --limit 20 "..quoteshell(self.WorkingDir)))
 		wx.wxEndBusyCursor()
 		comments={}
 		for logentry in svnlog:elements() do
-			local msg=(logentry:element"msg":cdata() or ""):gsub("%s+$","")
+			local emsg=logentry:element"msg"
+			local msg=((emsg and emsg:cdata()) or ""):gsub("%s+$","")
 			if msg~="" then
 				push(comments,msg)
 			end
@@ -565,22 +566,22 @@ function SVN_PLUGIN:CreateDialog(Caption,action,FileList,comment_needed,diffallo
 
 		if action=="resolve" then action="resolve --accept working" end
 
-		local selected_filenames={}
+		local selected_filenames_list={}
 		for i=base,#FileList-1 do
 			if checkListBox:IsChecked(i) then
-				push(selected_filenames,quoteshell(self:FixPath(checkListBox:GetString(i))))
+				push(selected_filenames_list,quoteshell(self:FixPath(checkListBox:GetString(i))))
 			end
 		end
-		selected_filenames=table.concat(selected_filenames," ")
+		local selected_filenames_str=table.concat(selected_filenames_list," ")
 
 		local cmd
 		if textCtrl then
 			local comment=textCtrl:GetValue():gsub("^%s+",""):gsub("%s+$","")
 			printf("comment is %s\n",vis(comment))
-			cmd = "svn "..action..' -m '..quoteshell(comment)..' '..selected_filenames
+			cmd = "svn "..action..' -m '..quoteshell(comment)..' '..selected_filenames_str
 			push(self.SvnLogComments,comment)
 		else
-			cmd = "svn "..action..' '..selected_filenames
+			cmd = "svn "..action..' '..selected_filenames_str
 		end
 		printf("cmd=[[%s]]\n",cmd)
 		self:do_command(cmd,true)
@@ -769,6 +770,9 @@ end
 
 
 function SVN_PLUGIN:OnListCtrlRightClick(event) -- create menu items on svn file tree
+	-- if not subversion
+	if not self.isSvnDir then return end
+
 	printf("svn: OnListCtrlRightClick(%s)\n",vis(event))
 	local selected=self:GetSelectedListItems()
 	if #selected==0 then return end
@@ -851,9 +855,9 @@ function SVN_PLUGIN:CreateSvnPanel(parent)
 		end
 
 
-		local info=self:get_svn_xml("info","--xml "..quoteshell(self.WorkingDir))
+		local info=assert(self:get_svn_xml("info","--xml "..quoteshell(self.WorkingDir)))
 
-		local entry=info:element("entry")
+		local entry=assert(info:element("entry"))
 		AddInfo("Revision",entry:attribute"revision")
 		local url=entry:element("url")
 		AddInfo("URL",url:cdata())
@@ -1075,9 +1079,9 @@ function SVN_PLUGIN:CreateSvnTab()
 	-- add a panel to the Project Notebook
 	--
 	if not layout or not layout:find("svnpanel") then
-		self.panel=ide:AddPanelDocked(ide:GetOutputNotebook(), svnPanel, "svnpanel", TR("Pending Changes"), reconfigure, false)
+		self.panel=ide:AddPanelDocked(ide:GetOutputNotebook(), svnPanel, "svnpanel", TR("SVN Pending Changes"), reconfigure, false)
 	else
-		self.panel=ide:AddPanel(svnTreeCtrl, "svnpanel", TR("Pending Changes"), reconfigure)
+		--self.panel=ide:AddPanel(svnTreeCtrl, "svnpanel", TR("Pending Changes"), reconfigure)
 	end
 
 end
@@ -1273,26 +1277,6 @@ function SVN_PLUGIN:Step3cUpdateProjectTree()
 	local t0=gettime()
 	if not self.isSvnDir then return end
 	local tree=ide:GetProjectTree()
-	--[[ JJvB this will not be functional
-	-- as subtrees are populated on open
-	local function traverse(prefix,root)
-		local roottext=tree:GetItemText(root)
-		printf("%s roottext=%s\n",prefix,vis(roottext))
-
-		local item,cookie = tree:GetFirstChild(root)
-		while item:IsOk() do
-			--printf("item=%s\n",vis(item))
-			local itemtext=tree:GetItemText(item)
-			printf("%s itemtext=%s\n",prefix,vis(itemtext))
-			if tree:ItemHasChildren(item) then
-				traverse(prefix..">",item)
-			end
-			item, cookie = tree:GetNextChild(root, cookie)
-		end
-		printf("%s itemIsOk=false\n",prefix)
-	end
-	traverse(">",tree:GetRootItem())
-	--]]
 	for e,entry in ipairs(self.svnStatusEntries) do
 		local item=tree:FindItem(entry.path)
 		local id=SVN_STATUS[entry.status].bmpId
@@ -1307,20 +1291,11 @@ end
 
 
 function SVN_PLUGIN:UpdateSvnStatus()
+	-- if not subversion
+	if not self.isSvnDir then return end
 	if verbose>=1 then print("SVN_PLUGIN:UpdateSvnStatus()") end
 	self.svn_status=nil
 	self.svnStatusEntries=nil
-	local isSvnDir=self.WorkingDir and is_svn_dir(self.WorkingDir)
-	self.isSvnDir=isSvnDir
-	if not isSvnDir then
-		printf("svn:no svn dir\n")
-		self:Step3aUpdateSvnListControl()
-		self:Step3bUpdateActionToolbar()
-		self:Step3cUpdateProjectTree()
-
-		return
-	end
-
 	self:Step1ReadSvnStatus()
 	self:Step2ParseSvnStatus()
 	self:Step3aUpdateSvnListControl()
@@ -1440,19 +1415,7 @@ local function onMenuBlame(event)
 	return SVN_PLUGIN:DoShowBlame(focused)
 end
 
-function SVN_PLUGIN:onRegister()
-	printf=function(...)
-		local ok,msg=pcall(sprintf,...)
-		msg=msg:gsub("%s+$","")
-		DisplayOutputLn(msg)
-	end
-	if verbose>=1 then
-		printf("SVN_PLUGIN:onRegister(%s)\n",vis(self))
-		printf("sourcedir=%s\n",sourcedir)
-	end
-	self:CreateSvnTab()
-
-
+function SVN_PLUGIN:CreateMenuBar()
 	------------------------------------------------------------
 	-- create a menu entry in the IDE
 	------------------------------------------------------------
@@ -1485,6 +1448,20 @@ function SVN_PLUGIN:onRegister()
 	tree:Connect(ID_UNIGNORE,	wx.wxEVT_COMMAND_MENU_SELECTED,onMenuUnIgnore)
 end
 
+function SVN_PLUGIN:onRegister()
+	printf=function(...)
+		local ok,msg=pcall(sprintf,...)
+		msg=msg:gsub("%s+$","")
+		DisplayOutputLn(msg)
+	end
+	if verbose>=1 then
+		printf("SVN_PLUGIN:onRegister(%s)\n",vis(self))
+		printf("sourcedir=%s\n",sourcedir)
+	end
+	
+
+end
+
 function SVN_PLUGIN:onUnRegister()
 	-- toDo remove/detach menu entries ; detach/remove svn tag
 	if verbose>=1 then DisplayOutputLn("SVN_PLUGIN:onUnRegister()",  self) end
@@ -1501,13 +1478,6 @@ function SVN_PLUGIN:onUnRegister()
 		ide:RemovePanel("svnpanel")
 		self.panel=nil
 	end
-	--	local tb = ide:GetToolBar()
-	--	tb:DeleteTool(tool)
-	--	tb:Realize()
-	--	DeleteCustomerPage(ide:GetProjectNotebook(), TR('SVN'))  -- remove old page including all subitems
-	--	_svn_tree = nil
-	--- _selected_files = nil -- store all selected files here
-
 end
 
 
@@ -1515,14 +1485,30 @@ function SVN_PLUGIN:onProjectLoad(project_dir)
 	if verbose>=1 then printf("SVN_PLUGIN:onProjectLoad(%s)",vis(project_dir)) end
 	self.SvnLogComments=nil
 	self.WorkingDir=project_dir:gsub("[\\/]$","")
-	self:UpdateSvnStatus()
+	local isSvnDir=self.WorkingDir and is_svn_dir(self.WorkingDir)
+	self.isSvnDir=isSvnDir
+	if isSvnDir then
+		self:CreateMenuBar()
+		self:CreateSvnTab()
+		self:UpdateSvnStatus()
+	end
 end
 
 function SVN_PLUGIN:onProjectClose(project_dir)
 	self.SvnLogComments=nil
 	self.WorkingDir=nil
 	self.isSvnDir=nil
-	self:UpdateSvnStatus()
+	local idemenubar=ide:GetMenuBar()
+	local svnmenupos=idemenubar:FindMenu("&SVN")
+	if svnmenupos>=0 then
+		local svnmenu=idemenubar:Remove(svnmenupos)
+	end
+	if ide.RemovePanel and self.panel then
+		ide:RemovePanel("svnpanel")
+		self.panel=nil
+	end
+	DeleteCustomerPage(ide:GetOutputNotebook(), "SVN Pending Changes")
+	
 	printf("SVN_PLUGIN:onProjectClose(%s)",vis(project_dir))
 end
 
@@ -1530,6 +1516,8 @@ end
 
 
 function SVN_PLUGIN:onMenuFiletree(menu,tree,event)
+	if not self.isSvnDir then return end
+
 	if verbose>=1 then printf("SVN_PLUGIN:onMenuFiletree(%s,%s,%s)",vis(menu),vis(tree),vis(event))end
 	local selected,focused=self:GetSelectedTreeItems()
 	if #selected==0 then selected={focused} end
@@ -1571,8 +1559,9 @@ function SVN_PLUGIN:onFiletreeFilePreRename(tree,id,src,dst)
 	printf("SVN_PLUGIN:onFiletreeFilePreRename(source=%s,dest=%s)",vis(src),vis(dst))
 	local srcEntry=self:GetSvnEntry(src)
 	if not srcEntry then
-		local msg=sprintf("src %s is not in subversion\n",vis(src))
-		local btn=wx.wxMessageBox(msg,"Subversion",wx.wxCANCEL)
+		return -- let zbs do the job
+	end
+	if srcEntry.status=="unversioned" then
 		return -- let zbs do the job
 	end
 	local dstEntry=self:GetSvnEntry(dst)
@@ -1600,11 +1589,8 @@ end
 -- userdata: 0x415abe60 [wxTreeItemId(0x178c3f0, 384)],"/home/proj/Lua/ZBS/zbs-svn-tab/TESTSTAT/modified",nil)
 
 function SVN_PLUGIN:onFiletreeFilePreDelete(tree,id,source)
-
 	-- if not subversion
-	if not self.isSvnDir then
-		return  -- let zbs do the job
-	end
+	if not self.isSvnDir then return end
 
 
 	printf("SVN_PLUGIN:onFiletreeFilePreDelete(source=%s)",vis(source))
@@ -1661,6 +1647,9 @@ end
 --]]
 
 function SVN_PLUGIN:onEditorSave(editor)
+	-- if not subversion
+	if not self.isSvnDir then return end
+
 	if verbose>=1 then
 		DisplayOutputLn("SVN_PLUGIN:onEditorSave()")
 	end
