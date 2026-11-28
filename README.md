@@ -2,11 +2,13 @@
 
 This package adds subversion support to ZeroBrane Studio (ZBS)
 
+NEW: Also add Git support to ZeroBrane !!
+
 ---
 
-**NOTE** **NOTE** **NOTE** **NOTE** **NOTE** **NOTE** **NOTE** **NOTE** **NOTE**  
-**NOTE** this is still WorkInProgress !  
-**NOTE** **NOTE** **NOTE** **NOTE** **NOTE** **NOTE** **NOTE** **NOTE** **NOTE**  
+**NOTE** **NOTE** **NOTE** **NOTE** **NOTE** **NOTE** **NOTE** **NOTE** **NOTE**
+**NOTE** this is still WorkInProgress !
+**NOTE** **NOTE** **NOTE** **NOTE** **NOTE** **NOTE** **NOTE** **NOTE** **NOTE**
 
 ---
 
@@ -14,6 +16,7 @@ This package adds subversion support to ZeroBrane Studio (ZBS)
 
 * ZeroBraneStudio 1.70 (or newer) [1]
 * subversion command line client [2]
+* git command line client
 
 # Installation:
 
@@ -22,10 +25,10 @@ This depends on the operation system. The easiest way is to ask ZBS:
 
 * Start ZeroBraneStudio
 
-* Invoke "Edit"/"Preferences"/"Settings: User"  
+* Invoke "Edit"/"Preferences"/"Settings: User"
   => A file will be opened called "user.lua" (you will need this later on)
 
-* Do a RightMouseClick on the editors "user.lua" tab and invoke "Show Location"  
+* Do a RightMouseClick on the editors "user.lua" tab and invoke "Show Location"
   => Your file browser will be opened in a folder
 
 **This is the folder where the package shall be installed !**
@@ -36,22 +39,23 @@ Next you have install zbssvn at the right place:
 
 * Enter the packages folder and open a command line window *in* this folder
 
-* Then (on commandline) check out the package [3]  
-      ```  
+* Then (on commandline) check out the package [3]
+      ```
       git clone https://github.com/bassklampfe/zbssvn.git
-      ```  
+      ```
       => you should now have a folder "zbssvn" in "packages"
 
-* Finally (in ZBS) in "Edit"/"Preferences"/"Settings: User" add the line    
-  `package"zbssvn/zbssvn.lua"`  
+* Finally (in ZBS) in "Edit"/"Preferences"/"Settings: User" add the lines
+  `package"zbssvn/zbssvn.lua"`
+  `package"zbssvn/zbsgit.lua"`
   save file and restart ZBS
 
 # Usage
 
-To have an effect in ZBS, you have to start ZBS with a project, which _has_ been checked out from a subversion repository.
-For now there is no option to checkout or import a project from within ZBS.
+To have an effect in ZBS, you have to start ZBS with a project, which _has_ been checked out from a subversion repository or cloned from a git repository
+For now there is no option to checkout/clone or import a project from within ZBS.
 
-zbssvn will then show the status of each file
+zbssvn/zbsgit will then show the status of each file.
 ![PNG](Documentation/svn-example1.png)
 
 In the pending changes tab there are two types of icons.
@@ -73,6 +77,7 @@ On the right hand is a list of "status" icons. By these you can toggle, of which
 
 - [ ] add user documentation
 - [ ] allow to checkout or import a project
+- [ ] check a  git functionality
 - [ ] repository browser
 - [ ] standalone (use as svn gui without ZBS)
 - [x] blame command
@@ -82,7 +87,5 @@ On the right hand is a list of "status" icons. By these you can toggle, of which
 
 [1] https://studio.zerobrane.com/
 
-[2] Linux : see https://wiki.ubuntuusers.de/Archiv/Subversion/  
+[2] Linux : see https://wiki.ubuntuusers.de/Archiv/Subversion/
 Windows : see https://tortoisesvn.net/     (remember to check 'command line' during installation)
-
-[3] You could also use `git clone` or download the master.zip and extract it. But because this package is focused on subversion, we suggest the svn command.
